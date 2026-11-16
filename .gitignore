@@ -1,0 +1,42 @@
+# Python bytecode and caches
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+.tox/
+.nox/
+.DS_Store
+.mplconfig/
+
+# keep data local: 
+data/
+
+# Packaging and build output
+build/
+dist/
+sdist/
+wheels/
+*.egg-info/
+*.egg
+.eggs/
+develop-eggs/
+.installed.cfg
+
+# Compiled and native artifacts
+*.o
+*.obj
+*.so
+*.dylib
+*.a
+*.lib
+*.dll
+*.exe
+*.out
+CMakeCache.txt
+CMakeFiles/
+cmake-build-*/
+target/
