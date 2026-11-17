@@ -3,7 +3,9 @@
 root=$(git rev-parse --show-toplevel) || exit 1
 cd "$root" || exit 1
 
-if [ -x "$root/venv/bin/ruff" ]; then
+if [ -x "$root/.venv/bin/ruff" ]; then
+  ruff_bin="$root/.venv/bin/ruff"
+elif [ -x "$root/venv/bin/ruff" ]; then
   ruff_bin="$root/venv/bin/ruff"
 elif command -v ruff >/dev/null 2>&1; then
   ruff_bin=$(command -v ruff)
