@@ -40,3 +40,8 @@ CMakeCache.txt
 CMakeFiles/
 cmake-build-*/
 target/
+
+# virtual environments and run outputs
+.venv/
+venv/
+docs/_build/
