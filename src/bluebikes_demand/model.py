@@ -25,7 +25,7 @@ from dataclasses import dataclass, field
 import numpy as np
 import pandas as pd
 import scipy.sparse as sp
-from scipy import linalg
+from scipy import linalg, special
 
 from bluebikes_demand.features import Design
 
@@ -303,3 +303,192 @@ class PoissonDemandModel:
             index=self.names,
         )
         return df.iloc[self.n_stations :]
+
+
+class NegativeBinomialDemandModel(PoissonDemandModel):
+    r"""NB2 log-linear model with the same mean as :class:`PoissonDemandModel`.
+
+    The mean keeps the Poisson formula,
+
+    .. math::
+
+        \log\lambda = X\theta,
+
+    and the variance is :math:`\lambda + a\lambda^2` with ``a`` estimated by
+    maximum likelihood together with :math:`\theta`. ``a = 0`` is the Poisson
+    model. Fitting alternates damped Newton steps for :math:`\theta` at fixed
+    ``a`` with a one-dimensional Newton step for ``a``. The weight on a row is
+    :math:`\lambda / (1 + a\lambda)`, so a large residual at a busy station
+    pulls less hard than it does under the Poisson likelihood.
+    """
+
+    @staticmethod
+    def _nb_parts(
+        y: np.ndarray, mu: np.ndarray, alpha: float
+    ) -> tuple[float, float, float]:
+        """NB2 log-likelihood and its first two derivatives with respect to ``a``.
+
+        ``r = 1/a``. The derivatives follow by the chain rule from the score
+        in ``r`` (Lawless, *Canadian Journal of Statistics*, 1987).
+        """
+        r = 1.0 / alpha
+        rp = r + mu
+        s = (
+            special.digamma(y + r)
+            - special.digamma(r)
+            + np.log(r / rp)
+            + (mu - y) / rp
+        )
+        s2 = (
+            special.polygamma(1, y + r)
+            - special.polygamma(1, r)
+            + 1.0 / r
+            - 1.0 / rp
+            - (mu - y) / rp**2
+        )
+        ll = float(
+            np.sum(
+                special.gammaln(y + r)
+                - special.gammaln(r)
+                - special.gammaln(y + 1.0)
+                + r * np.log(r / rp)
+                + y * np.log(mu / rp)
+            )
+        )
+        score = float(np.sum(s) * (-(r**2)))
+        hess = float((r**3) * (2.0 * np.sum(s) + r * np.sum(s2)))
+        return ll, score, hess
+
+    def fit(  # type: ignore[override]
+        self,
+        d: Design,
+        max_iter: int = 25,
+        tol: float = 1e-8,
+        cluster: np.ndarray | None = None,
+        start_theta: np.ndarray | None = None,
+        start_alpha: float | None = None,
+    ) -> FitResult:
+        r"""Maximum-likelihood fit of the NB2 mean and dispersion.
+
+        Parameters
+        ----------
+        d : Design
+            Training rows. Every station that appears needs a positive count,
+            as in :meth:`PoissonDemandModel.fit`.
+        max_iter : int, default 25
+            Outer alternations of a ``theta`` step and an ``a`` step.
+        tol : float, default 1e-8
+            Relative log-likelihood tolerance.
+        cluster : numpy.ndarray, optional
+            Cluster label per row. Defaults to the calendar day.
+        start_theta, start_alpha : optional
+            Warm start. Defaults to the Poisson MLE and its moment ``a``.
+
+        Returns
+        -------
+        FitResult
+            ``nb_alpha`` is the MLE of ``a``, and ``loglik`` is the NB2
+            log-likelihood including :math:`-\log(y!)`.
+        """
+        y = d.y.astype(np.float64)
+        x = self.design_matrix(d)
+        n, p = x.shape
+        if start_theta is None or start_alpha is None:
+            warm = PoissonDemandModel(self.n_stations, self.covariates).fit(d)
+            assert warm is not None
+            if start_theta is None:
+                start_theta = warm.params
+            if start_alpha is None:
+                start_alpha = warm.nb_alpha
+        theta = np.asarray(start_theta, dtype=np.float64).copy()
+        alpha = float(max(start_alpha if start_alpha is not None else 0.1, 1e-4))
+        eta = np.asarray(x @ theta, dtype=np.float64)
+        mu = np.exp(eta)
+        ll, _, _ = self._nb_parts(y, mu, alpha)
+        history = [ll]
+        converged = False
+        it = 0
+        grad = np.zeros(p)
+
+        def theta_step(eta_in: np.ndarray, alpha_in: float):
+            mu_in = np.exp(eta_in)
+            denom = 1.0 + alpha_in * mu_in
+            w = mu_in / denom
+            score_row = (y - mu_in) / denom
+            grad_in = x.T @ score_row
+            hess = (x.T @ x.multiply(w[:, None])).toarray()
+            step = linalg.solve(hess, grad_in, assume_a="pos")
+            return grad_in, step
+
+        for it in range(1, max_iter + 1):  # noqa: B007
+            grad, step = theta_step(eta, alpha)
+            t = 1.0
+            ll_c, eta_c, theta_c = ll, eta, theta
+            while True:
+                theta_c = theta + t * step
+                eta_c = np.asarray(x @ theta_c, dtype=np.float64)
+                ll_c, _, _ = self._nb_parts(y, np.exp(eta_c), alpha)
+                if ll_c >= ll - 1e-12 * abs(ll) or t < 1e-8:
+                    break
+                t /= 2
+            theta, eta, ll = theta_c, eta_c, ll_c
+
+            mu = np.exp(eta)
+            _, score_a, hess_a = self._nb_parts(y, mu, alpha)
+            step_a = -score_a / hess_a if hess_a < 0 else 0.0
+            t = 1.0
+            alpha_c, ll_c = alpha, ll
+            while True:
+                alpha_c = float(np.clip(alpha + t * step_a, 1e-6, 50.0))
+                ll_c, _, _ = self._nb_parts(y, mu, alpha_c)
+                if ll_c >= ll - 1e-12 * abs(ll) or t < 1e-8:
+                    break
+                t /= 2
+            alpha, ll = alpha_c, ll_c
+            history.append(ll)
+            rel = abs(history[-1] - history[-2]) / max(abs(history[-2]), 1.0)
+            if rel < tol and np.max(np.abs(grad)) < 1e-6 * n and abs(score_a) < 1e-4 * n:
+                # ``grad`` and ``score_a`` are from the start of the iteration.
+                # Recompute them at the accepted point before accepting.
+                mu = np.exp(eta)
+                grad, _ = theta_step(eta, alpha)
+                _, score_a, _ = self._nb_parts(y, mu, alpha)
+                if np.max(np.abs(grad)) < 1e-6 * n and abs(score_a) < 1e-4 * n:
+                    converged = True
+                    break
+
+        mu = np.exp(eta)
+        denom = 1.0 + alpha * mu
+        w = mu / denom
+        score_row = (y - mu) / denom
+        grad = x.T @ score_row
+        hess = (x.T @ x.multiply(w[:, None])).toarray()
+        cov_model = linalg.inv(hess)
+        cov_model = (cov_model + cov_model.T) / 2
+
+        if cluster is None:
+            cluster = d.time.normalize().asi8
+        _, cl = np.unique(cluster, return_inverse=True)
+        c_mat = sp.csr_matrix(
+            (score_row, (cl, np.arange(n))), shape=(cl.max() + 1, n)
+        )
+        scores = (c_mat @ x).toarray()
+        meat = scores.T @ scores
+        cov_cluster = cov_model @ meat @ cov_model
+
+        resid2 = (y - mu) ** 2
+        dispersion = float(np.sum(resid2 / mu) / (n - p))
+        self.alpha = alpha
+        self.result = FitResult(
+            params=theta,
+            cov_model=cov_model,
+            cov_cluster=cov_cluster,
+            dispersion=dispersion,
+            nb_alpha=alpha,
+            loglik=ll,
+            n_iter=it,
+            converged=converged,
+            grad_norm=float(np.max(np.abs(grad))),
+            history=history,
+        )
+        return self.result
