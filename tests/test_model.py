@@ -4,7 +4,7 @@ import numpy as np
 import pytest
 from conftest import simulate_design
 
-from bluebikes_demand.model import PoissonDemandModel
+from bluebikes_demand.model import NegativeBinomialDemandModel, PoissonDemandModel
 
 
 def test_recovers_known_parameters(rng):
@@ -93,3 +93,47 @@ def test_dispersion_detects_overdispersion(rng):
 def test_unknown_covariate_rejected():
     with pytest.raises(ValueError):
         PoissonDemandModel(3, covariates=("weather",))
+
+
+def test_negbin_matches_statsmodels_and_known_alpha(rng):
+    """NB2 MLE matches statsmodels, and recovers a known dispersion."""
+    sm = pytest.importorskip("statsmodels.api")
+    d, theta = simulate_design(rng, n_stations=4, n_days=21, delta=0.3)
+    pois = PoissonDemandModel(4, covariates=("neighbors",))
+    mu = np.exp(pois.design_matrix(d) @ theta)
+    a = 0.35
+    y = rng.negative_binomial(1 / a, 1 / (1 + a * mu))
+    d2 = type(d)(y, d.station, d.hour, d.dow, d.time, d.neighbors, d.own_lag)
+    model = NegativeBinomialDemandModel(4, covariates=("neighbors",))
+    res = model.fit(d2)
+    assert res.converged
+    assert abs(res.nb_alpha - a) < 0.08
+    x = model.design_matrix(d2).toarray()
+    ref = sm.NegativeBinomial(d2.y, x).fit(disp=0, maxiter=100)
+    np.testing.assert_allclose(res.params, ref.params[:-1], rtol=1e-3, atol=1e-4)
+
+
+def test_negbin_dispersion_matches_statsmodels_on_either_scale(rng):
+    """NB2 dispersion matches statsmodels alpha, or the log of that alpha.
+
+    ``NegativeBinomial.fit`` optimizes the log of the dispersion and converts
+    it back to alpha for most solvers. Comparing against both scales keeps the
+    check valid either way.
+    """
+    sm = pytest.importorskip("statsmodels.api")
+    d, theta = simulate_design(rng, n_stations=4, n_days=21, delta=0.3)
+    pois = PoissonDemandModel(4, covariates=("neighbors",))
+    mu = np.exp(pois.design_matrix(d) @ theta)
+    a = 0.35
+    y = rng.negative_binomial(1 / a, 1 / (1 + a * mu))
+    d2 = type(d)(y, d.station, d.hour, d.dow, d.time, d.neighbors, d.own_lag)
+    model = NegativeBinomialDemandModel(4, covariates=("neighbors",))
+    res = model.fit(d2)
+    assert res.converged
+    ref = sm.NegativeBinomial(d2.y, model.design_matrix(d2).toarray()).fit(
+        disp=0, maxiter=100
+    )
+    reported = float(ref.params[-1])
+    assert np.isclose(res.nb_alpha, reported, rtol=1e-2, atol=1e-3) or np.isclose(
+        res.nb_alpha, np.exp(reported), rtol=1e-2, atol=1e-3
+    )

@@ -16,6 +16,14 @@ average of every earlier hour in the same weekday and hour slot at that station.
 Both are scored by MAE and by the share of predictions within one historical
 standard deviation of the truth.
 
+The same mean is also fit as NB2, with variance $\lambda + a\lambda^2$, at the
+1000 m radius already chosen for the Poisson model and with the station's own
+lag included. October 2026 is the holdout.
+
+```bash
+uv run python -m bluebikes_demand.negbin_run --out results_nb
+```
+
 ## Installation
 
 Requires [uv](https://docs.astral.sh/uv/) and Python 3.12+.
@@ -73,7 +81,8 @@ src/bluebikes_demand/
   data.py      trip files -> station x hour count panel (Parquet cache)
   features.py  hour/weekday, neighbour counts N_{i,t}, own lag
   baseline.py  historical slot-average baseline B_i(k, h)
-  model.py     Poisson GLM, Newton/IRLS fit, model-based and day-clustered SEs
+  model.py     Poisson GLM and NB2, Newton fit, model-based and day-clustered SEs
+  negbin_run.py  NB2 on the October holdout, comparison figures
   metrics.py   MAE, one-sigma hit rate, paired day-block bootstrap
   cli.py       end-to-end run
 tests/         pytest suite
