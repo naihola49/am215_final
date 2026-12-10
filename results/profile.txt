@@ -1,0 +1,41 @@
+Pipeline profile (scripts/profile_pipeline.py)
+machine: macOS-13.3-arm64-arm-64bit-Mach-O, python 3.15.0
+seed 215; 5,142,413 trips; 1.23 GB of CSV
+fit rows 5,238,651; test rows 457,717; Newton iterations 7
+
+stage                                              wall s    cpu s  cpu/wall  share
+read raw bytes only (unzip, no parse)                1.68     1.65      0.98  12.4%
+load_trips: read + parse 13 monthly files            3.83     3.83      1.00  28.3%
+aggregate_hourly: trips -> station x hour            0.84     0.84      1.00   6.2%
+save_panel: write Parquet cache                      0.15     0.14      0.98   1.1%
+load_panel: read Parquet cache                       0.05     0.14      2.95   0.4%
+build_design (r = 1000 m)                            0.34     2.71      8.05   2.5%
+PoissonDemandModel.fit (Newton, 657 params)          5.96    24.09      4.04  44.0%
+baseline predict (expanding slot mean)               0.68     2.63      3.84   5.1%
+paired day-block bootstrap (1000 draws)              0.02     0.02      1.00   0.2%
+total                                               13.55
+
+Bottleneck: PoissonDemandModel.fit (Newton, 657 params) (44% of wall time), CPU-bound: CPU time is 4.0x wall time (>1 means several cores busy).
+Raw-file reading is also CPU-bound: unzipping the bytes alone runs at cpu/wall 0.98, so the process is not waiting on the disk.
+
+cProfile of PoissonDemandModel.fit, top 12 by cumulative time:
+         7364 function calls (7233 primitive calls) in 5.947 seconds
+
+   Ordered by: cumulative time
+   List reduced from 218 to 12 due to restriction <12>
+
+   ncalls  tottime  percall  cumtime  percall filename:lineno(function)
+        1    0.322    0.322    5.947    5.947 model.py:161(fit)
+       25    0.000    0.000    3.512    0.140 _base.py:1006(__matmul__)
+       25    0.032    0.001    3.512    0.140 _base.py:875(_matmul_dispatch)
+        9    0.000    0.000    3.145    0.349 _compressed.py:415(_matmul_sparse)
+        9    1.709    0.190    1.709    0.190 {built-in method scipy.sparse._sparsetools.csr_matmat}
+    44/36    0.000    0.000    1.011    0.028 _compressed.py:30(__init__)
+        8    0.000    0.000    0.882    0.110 _base.py:511(multiply)
+        8    0.664    0.083    0.881    0.110 _compressed.py:263(_multiply_2d_with_broadcasting)
+       10    0.000    0.000    0.876    0.088 _coo.py:414(_coo_to_compressed)
+       10    0.876    0.088    0.876    0.088 {built-in method scipy.sparse._sparsetools.coo_tocsr}
+        9    0.819    0.091    0.819    0.091 {built-in method scipy.sparse._sparsetools.csr_matmat_maxnnz}
+        9    0.000    0.000    0.616    0.068 _base.py:471(asformat)
+
+
