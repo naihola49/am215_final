@@ -111,4 +111,6 @@ def test_negbin_matches_statsmodels_and_known_alpha(rng):
     x = model.design_matrix(d2).toarray()
     ref = sm.NegativeBinomial(d2.y, x).fit(disp=0, maxiter=100)
     np.testing.assert_allclose(res.params, ref.params[:-1], rtol=1e-4, atol=1e-4)
-    np.testing.assert_allclose(res.nb_alpha, np.exp(ref.params[-1]), rtol=1e-3, atol=1e-4)
+    np.testing.assert_allclose(
+        res.nb_alpha, np.exp(ref.params[-1]), rtol=1e-3, atol=1e-4
+    )

@@ -72,7 +72,13 @@ def _daily_gap(
     x = np.arange(len(daily))
     ax.axhline(0, color="#666666", linewidth=1)
     ax.plot(x, daily["poisson"], marker="o", color="#c46b2e", label="Poisson mean")
-    ax.plot(x, daily["negbin"], marker="o", color="#2f6f4e", label="Negative binomial mean")
+    ax.plot(
+        x,
+        daily["negbin"],
+        marker="o",
+        color="#2f6f4e",
+        label="Negative binomial mean",
+    )
     step = max(len(daily) // 8, 1)
     ticks = x[::step]
     ax.set_xticks(ticks)
@@ -201,9 +207,7 @@ def main(argv: list[str] | None = None) -> None:
     cluster = test.time.normalize().asi8
     boot_p = paired_bootstrap(y, lam_p, base, sigma, cluster, rng, n_boot=args.n_boot)
     boot_n = paired_bootstrap(y, lam_n, base, sigma, cluster, rng, n_boot=args.n_boot)
-    boot_np = paired_bootstrap(
-        y, lam_n, lam_p, sigma, cluster, rng, n_boot=args.n_boot
-    )
+    boot_np = paired_bootstrap(y, lam_n, lam_p, sigma, cluster, rng, n_boot=args.n_boot)
 
     rows = [
         {
@@ -253,9 +257,15 @@ def main(argv: list[str] | None = None) -> None:
     coef = pd.DataFrame(
         {
             "term": list(COVARIATES),
-            "poisson": [float(pois_sum.loc[f"delta[{c}]", "estimate"]) for c in COVARIATES],
-            "poisson_se": [float(pois_sum.loc[f"delta[{c}]", "se"]) for c in COVARIATES],
-            "negbin": [float(nb_sum.loc[f"delta[{c}]", "estimate"]) for c in COVARIATES],
+            "poisson": [
+                float(pois_sum.loc[f"delta[{c}]", "estimate"]) for c in COVARIATES
+            ],
+            "poisson_se": [
+                float(pois_sum.loc[f"delta[{c}]", "se"]) for c in COVARIATES
+            ],
+            "negbin": [
+                float(nb_sum.loc[f"delta[{c}]", "estimate"]) for c in COVARIATES
+            ],
             "negbin_se": [float(nb_sum.loc[f"delta[{c}]", "se"]) for c in COVARIATES],
         }
     )

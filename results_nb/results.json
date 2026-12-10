@@ -1,0 +1,58 @@
+{
+  "seed": 215,
+  "radius_m": 1000.0,
+  "covariates": [
+    "neighbors",
+    "own_lag"
+  ],
+  "n_stations": 626,
+  "n_train": 5238651,
+  "n_test": 457717,
+  "poisson": {
+    "converged": true,
+    "n_iter": 7,
+    "loglik_kernel": -1045713.5088667795,
+    "loglik_full": -4824211.388715151,
+    "dispersion": 1.4277230117989237,
+    "moment_alpha": 0.22102724677451346
+  },
+  "negbin": {
+    "converged": true,
+    "n_iter": 7,
+    "loglik_full": -4668567.337866817,
+    "dispersion": 1.4367049175107776,
+    "alpha_mle": 0.33787356870882235,
+    "grad_norm": 0.024287157906642154
+  },
+  "test": {
+    "mae_baseline": 0.808094252033158,
+    "hit_baseline": 0.8271901633542124,
+    "mae_poisson": 0.8330011161661965,
+    "hit_poisson": 0.8158316164791782,
+    "mae_negbin": 0.8390185236698997,
+    "hit_negbin": 0.813815086614655,
+    "mae_poisson_minus_baseline_ci95": [
+      0.013211620672070526,
+      0.03634336813832659
+    ],
+    "mae_negbin_minus_baseline_ci95": [
+      0.01927525895129606,
+      0.04243032846227033
+    ],
+    "mae_negbin_minus_poisson_ci95": [
+      0.005105225301904842,
+      0.0067303776673752
+    ],
+    "hit_poisson_minus_baseline_ci95": [
+      -0.01329867296620739,
+      -0.00918306109428937
+    ],
+    "hit_negbin_minus_baseline_ci95": [
+      -0.015339769034250259,
+      -0.011074115324529123
+    ],
+    "coverage90_poisson": 0.9381058601712412,
+    "coverage90_plugin_nb": 0.9582820825968885,
+    "coverage90_negbin": 0.9629443520778123
+  }
+}

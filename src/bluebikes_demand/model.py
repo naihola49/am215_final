@@ -333,12 +333,7 @@ class NegativeBinomialDemandModel(PoissonDemandModel):
         """
         r = 1.0 / alpha
         rp = r + mu
-        s = (
-            special.digamma(y + r)
-            - special.digamma(r)
-            + np.log(r / rp)
-            + (mu - y) / rp
-        )
+        s = special.digamma(y + r) - special.digamma(r) + np.log(r / rp) + (mu - y) / rp
         s2 = (
             special.polygamma(1, y + r)
             - special.polygamma(1, r)
@@ -447,7 +442,11 @@ class NegativeBinomialDemandModel(PoissonDemandModel):
             alpha, ll = alpha_c, ll_c
             history.append(ll)
             rel = abs(history[-1] - history[-2]) / max(abs(history[-2]), 1.0)
-            if rel < tol and np.max(np.abs(grad)) < 1e-6 * n and abs(score_a) < 1e-4 * n:
+            if (
+                rel < tol
+                and np.max(np.abs(grad)) < 1e-6 * n
+                and abs(score_a) < 1e-4 * n
+            ):
                 # ``grad`` and ``score_a`` are from the start of the iteration.
                 # Recompute them at the accepted point before accepting.
                 mu = np.exp(eta)
@@ -469,9 +468,7 @@ class NegativeBinomialDemandModel(PoissonDemandModel):
         if cluster is None:
             cluster = d.time.normalize().asi8
         _, cl = np.unique(cluster, return_inverse=True)
-        c_mat = sp.csr_matrix(
-            (score_row, (cl, np.arange(n))), shape=(cl.max() + 1, n)
-        )
+        c_mat = sp.csr_matrix((score_row, (cl, np.arange(n))), shape=(cl.max() + 1, n))
         scores = (c_mat @ x).toarray()
         meat = scores.T @ scores
         cov_cluster = cov_model @ meat @ cov_model
