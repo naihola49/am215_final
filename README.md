@@ -62,6 +62,47 @@ from bluebikes_demand.model import PoissonDemandModel
 from bluebikes_demand.baseline import HistoricalAverageBaseline
 ```
 
+### Reproduce the report
+
+```bash
+uv run bluebikes-fit --raw data/raw --out results --seed 215      # main results
+uv run python -m bluebikes_demand.negbin_run --out results_nb      # NB2 comparison
+uv run python scripts/report_extras.py --seed 215                  # report numbers and figures
+uv run python scripts/profile_pipeline.py                          # results/profile.txt
+```
+
+`scripts/report_extras.py` adds the frozen and median baselines, the
+slot-informed extension, bootstrap intervals for the dispersion, the held-out
+log score and interval coverage (`results/report_extras.json`), and writes the
+report figures to `results/figures/`.
+
+## Performance, data format and concurrency
+
+**Profile.** `results/profile.txt` (from `scripts/profile_pipeline.py`) times
+every stage. One end-to-end fit-and-score takes about 14 s on an Apple-silicon
+laptop. The bottleneck is `PoissonDemandModel.fit` (about 44% of wall time).
+cProfile shows that its cost is building the Hessian $X^\top \mathrm{diag}(\lambda) X$
+from the sparse $5.2\text{M} \times 657$ design matrix on each Newton step. It is
+**CPU-bound**: CPU time is about 4x wall time because the sparse product and
+the dense solve keep several cores busy. The next stage is reading and parsing
+the 1.2 GB of monthly CSVs (about 28%), and that is CPU-bound too. Unzipping the
+raw bytes alone runs at CPU/wall 0.98, so the process never waits on the disk.
+Nothing in the pipeline is I/O-bound.
+
+**Data format.** The station-by-hour panel is cached as Parquet
+(`data/processed/panel.*.parquet`). Parquet is columnar and typed, so station IDs
+stay strings and timestamps stay timestamps. It is about 2.5 MB against 1.2 GB of
+CSV, and it reads back in 0.05 s against about 4 s to re-parse the CSVs, so every
+run after the first skips the parsing stage.
+
+**Concurrency.** None is needed. The only sweep is the four-value radius search
+(250 to 1000 m), which adds four fits of about 6 s each, and a full
+`bluebikes-fit` run finishes in about a minute. Each fit already uses several
+cores through the sparse and LAPACK kernels. Running the radius fits in
+parallel processes would oversubscribe those cores and multiply the roughly
+2.7 GB peak memory of a run, to save at most about 15 s. The 1,000-draw bootstrap
+is vectorised and takes 0.02 s.
+
 ## Development
 
 ```bash
@@ -85,6 +126,8 @@ src/bluebikes_demand/
   negbin_run.py  NB2 on the October holdout, comparison figures
   metrics.py   MAE, one-sigma hit rate, paired day-block bootstrap
   cli.py       end-to-end run
+scripts/       report numbers and figures, pipeline profiling
+results/       committed outputs, report figures, profile.txt
 tests/         pytest suite
 eda/           exploratory analysis and assumption checks
 ```
